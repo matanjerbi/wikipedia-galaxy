@@ -111,8 +111,9 @@ function prepare(data) {
   const offs = new Int32Array(N + 1);
   for (let i = 0; i < N; i++) offs[i + 1] = offs[i] + deg[i];
   const fill = offs.slice(0, N);
-  const nbrs = new Int32Array(offs[N]);
-  for (let i = 0; i < E.length; i += 3) { const a = E[i], b = E[i + 1]; nbrs[fill[a]++] = b; nbrs[fill[b]++] = a; }
+  const nbrs = new Int32Array(offs[N]), nw = new Uint8Array(offs[N]);
+  for (let i = 0; i < E.length; i += 3) { const a = E[i], b = E[i + 1], w = E[i + 2]; nw[fill[a]] = w; nbrs[fill[a]++] = b; nw[fill[b]] = w; nbrs[fill[b]++] = a; }
+  G.nw = nw;
   Object.assign(G, { offs, nbrs, deg, edgeData: E });
 
   // domain centroids & spread
@@ -190,7 +191,8 @@ function buildEdges() {
     ca.copy(colorOf(a)); cb.copy(colorOf(b));
     ca.toArray(col, k * 6); cb.toArray(col, k * 6 + 3);
     const same = G.domainOf[a] === G.domainOf[b];
-    const v = (ww > 1 ? 1 : 0.55) * (same ? 1 : 0.7);
+    // dense hubs would otherwise burn into white: fade links between highly connected stars
+    const v = (ww > 1 ? 1 : 0.55) * (same ? 1 : 0.7) * 2.4 / (1 + Math.log(1 + Math.min(G.deg[a], G.deg[b])));
     w[k * 2] = v; w[k * 2 + 1] = v;
   }
   const geo = new THREE.BufferGeometry();
@@ -199,7 +201,7 @@ function buildEdges() {
   geo.setAttribute('aW', new THREE.BufferAttribute(w, 1));
   const density = Math.min(1, 40000 / Math.max(M, 1));
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uIntro: U.uIntro, uAlpha: { value: 0.03 * Math.sqrt(density) } },
+    uniforms: { uIntro: U.uIntro, uAlpha: { value: 0.028 * Math.sqrt(density) } },
     vertexShader: S.edgeVert, fragmentShader: S.edgeFrag,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
   });
@@ -714,29 +716,33 @@ function attachAutocomplete(input, list, onPick) {
 // =====================================================================
 // Journey
 // =====================================================================
+// Dijkstra where passing through a giant hub (e.g. "ארצות הברית") costs more,
+// so journeys follow meaningful, specific connections instead of hopping through generic articles.
 function shortestPath(a, b) {
   if (a === b) return [a];
-  const prev = new Int32Array(G.N).fill(-1);
-  prev[a] = a;
-  let frontier = [a];
-  while (frontier.length) {
-    const next = [];
-    for (const v of frontier) {
-      for (const u of neighbors(v)) {
-        if (prev[u] !== -1) continue;
-        prev[u] = v;
-        if (u === b) {
-          const path = [b];
-          let x = b;
-          while (x !== a) { x = prev[x]; path.push(x); }
-          return path.reverse();
-        }
-        next.push(u);
-      }
+  const N = G.N;
+  const dist = new Float64Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1);
+  const heap = [[0, a]];
+  dist[a] = 0;
+  const push = item => { heap.push(item); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+  while (heap.length) {
+    const [dv, v] = pop();
+    if (v === b) break;
+    if (dv > dist[v]) continue;
+    for (let k = G.offs[v]; k < G.offs[v + 1]; k++) {
+      const u = G.nbrs[k];
+      // mutual links are strong semantic ties; one-way links cost more; passing through hubs costs more
+      const cost = (G.nw[k] > 1 ? 1 : 1.8) + (u === b ? 0 : 0.2 * Math.log2(1 + G.deg[u]));
+      const nd = dv + cost;
+      if (nd < dist[u]) { dist[u] = nd; prev[u] = v; push([nd, u]); }
     }
-    frontier = next;
   }
-  return null;
+  if (prev[b] < 0) return null;
+  const path = [b];
+  let x = b;
+  while (x !== a) { x = prev[x]; path.push(x); }
+  return path.reverse();
 }
 
 let journeyFrom = -1, journeyTo = -1;

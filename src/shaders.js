@@ -48,7 +48,7 @@ void main() {
   vAlpha = alpha * smoothstep(0.0, 0.15, t + 0.02);
   vSpike = smoothstep(9.0, 34.0, size) + (st > 2.5 && st < 3.5 ? 0.6 : 0.0);
   vState = st;
-  vBright = st > 1.5 ? 1.0 : 0.55 + 0.45 * smoothstep(3.0, 20.0, aSize);
+  vBright = st > 1.5 ? 1.0 : 0.4 + 0.6 * smoothstep(3.0, 22.0, aSize);
 }
 `;
 

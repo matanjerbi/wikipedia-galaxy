@@ -2,13 +2,13 @@
 // Runs in GitHub Actions (monthly + on demand). Usage: node scripts/build-graph.mjs [targetNodes]
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { DOMAINS } from './seeds.mjs';
-import { assignDomains, layoutGalaxy, exportGalaxy } from './process.mjs';
+import { assignDomains, layoutGalaxy, exportGalaxy, cleanGraph } from './process.mjs';
 
 const API = 'https://he.wikipedia.org/w/api.php';
 const UA = 'KnowledgeGalaxy/1.0 (https://github.com/matanjerbi/wikipedia-galaxy; educational visualisation)';
 const TARGET = Number(process.argv[2] || process.env.GALAXY_NODES || 4000);
 const STAGE2 = Math.round(TARGET * 0.7);
-const CONCURRENCY = 4;
+const CONCURRENCY = 3;
 const report = { started: new Date().toISOString(), requests: 0, errors: [], missingSeeds: [], stages: {} };
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -35,7 +35,7 @@ async function api(params, attempt = 0) {
     }
     return json;
   } catch (e) {
-    if (attempt < 5) { await sleep(1000 * 2 ** attempt); return api(params, attempt + 1); }
+    if (attempt < 7) { await sleep(Math.min(30000, 1500 * 2 ** attempt)); return api(params, attempt + 1); }
     report.errors.push(String(e.message || e));
     return null;
   }
@@ -197,15 +197,11 @@ async function main() {
   const inDeg = new Int32Array(titles.length);
   for (const key of dir) inDeg[key % 100000]++;
 
-  // Drop isolated nodes
-  const deg = new Int32Array(titles.length);
-  for (const [a, b] of edges) { deg[a]++; deg[b]++; }
-  const keep = titles.map((_, i) => deg[i] > 0);
-  const remap = new Int32Array(titles.length).fill(-1);
-  const kTitles = [];
-  titles.forEach((t, i) => { if (keep[i]) { remap[i] = kTitles.length; kTitles.push(t); } });
-  edges = edges.map(([a, b, w]) => [remap[a], remap[b], w]);
-  const kIn = kTitles.map(t => inDeg[index.get(t)]);
+  // Remove reference-box hubs, thin one-way links, drop isolated nodes
+  const { keep, edges: cleanEdges } = cleanGraph(titles, edges, new Set(seeds));
+  edges = cleanEdges;
+  const kTitles = keep.map(i => titles[i]);
+  const kIn = keep.map(i => inDeg[i]);
   log(`Graph: ${kTitles.length} nodes, ${edges.length} edges`);
 
   // Views

@@ -7,6 +7,42 @@ import { forceSimulation, forceLink, forceManyBody } from 'd3-force-3d';
  * @param {Map<number, number>} seedDomain node index -> domain index
  * @param {number} domainCount
  */
+// Articles that are linked from almost every page only through reference / authority-control boxes
+const JUNK = [
+  /ספרי(י)?ה|ספריית|קובץ בקרה|ארכיון|תיעוד|מזהי|מזהה|מסת"ב|אנציקלופדי|ויקי|קרן ויקימדיה|קטלוג/,
+  /^(עמוד ראשי|הזמן הזה|הידען|גלילאו (כתב עת)|VIAF|WorldCat|ISNI|MusicBrainz|IMDb|Discogs|Ynet|YouTube|יוטיוב|גוגל|Google|הארץ|ידיעות אחרונות|מעריב|ישראל היום|וואלה!|nrg|ניו יורק טיימס|הגרדיאן|הוושינגטון פוסט|דבר \(עיתון\)|כלכליסט|גלובס|שיטת ספריית הקונגרס)$/
+];
+const isLatinOnly = t => /^[A-Za-z0-9 .,'&:()\-]+$/.test(t);
+
+/**
+ * Removes reference-box hubs and thins the edges: mutual links (A→B and B→A) are kept,
+ * one-way links are kept only to stitch in stars that have few mutual links.
+ * @returns {{ keep: number[], edges: Array<[number, number, number]> }} indices into the old arrays + remapped edges
+ */
+export function cleanGraph(titles, edges, seedSet = new Set()) {
+  const n = titles.length;
+  const bad = titles.map(t => !seedSet.has(t) && (JUNK.some(r => r.test(t)) || isLatinOnly(t)));
+  const ok = edges.filter(([a, b]) => !bad[a] && !bad[b]);
+  const mdeg = new Int32Array(n), sdeg = new Int32Array(n);
+  for (const [a, b, w] of ok) { if (w > 1) { mdeg[a]++; mdeg[b]++; } sdeg[a]++; sdeg[b]++; }
+  const used = new Int32Array(n);
+  const kept = [];
+  // prefer one-way links toward more specific (lower degree) stars
+  const singles = ok.filter(e => e[2] === 1).sort((x, y) => Math.min(sdeg[x[0]], sdeg[x[1]]) - Math.min(sdeg[y[0]], sdeg[y[1]]));
+  for (const e of ok) if (e[2] > 1) kept.push(e);
+  for (const e of singles) {
+    const [a, b] = e;
+    const needA = mdeg[a] < 6 && used[a] < 6, needB = mdeg[b] < 6 && used[b] < 6;
+    if (needA || needB) { kept.push(e); used[a]++; used[b]++; }
+  }
+  const deg = new Int32Array(n);
+  for (const [a, b] of kept) { deg[a]++; deg[b]++; }
+  const keep = [];
+  const remap = new Int32Array(n).fill(-1);
+  for (let i = 0; i < n; i++) if (!bad[i] && deg[i] > 0) { remap[i] = keep.length; keep.push(i); }
+  return { keep, edges: kept.map(([a, b, w]) => [remap[a], remap[b], w]) };
+}
+
 export function assignDomains(titles, edges, seedDomain, domainCount) {
   const n = titles.length;
   const adj = buildAdj(n, edges);
@@ -32,11 +68,19 @@ export function assignDomains(titles, edges, seedDomain, domainCount) {
     score = next;
   }
 
+  // Class mass normalisation: big domains (e.g. Israel on the Hebrew Wikipedia) must not swallow small ones
+  const mass = new Float64Array(domainCount);
+  for (let v = 0; v < n; v++) for (let d = 0; d < domainCount; d++) mass[d] += score[v][d];
   const domain = new Int16Array(n);
   const conf = new Float32Array(n);
   for (let v = 0; v < n; v++) {
-    let best = -1, bv = 0;
-    for (let d = 0; d < domainCount; d++) if (score[v][d] > bv) { bv = score[v][d]; best = d; }
+    let best = -1, bv = 0, sum = 0;
+    for (let d = 0; d < domainCount; d++) {
+      const x = score[v][d] / Math.pow(mass[d] + 1, 0.85);
+      sum += x;
+      if (x > bv) { bv = x; best = d; }
+    }
+    bv = sum > 0 ? bv / sum : 0;
     domain[v] = best;
     conf[v] = bv;
   }
@@ -50,6 +94,7 @@ function buildAdj(n, edges) {
 }
 
 /** Galaxy layout: force-directed graph whose domains are pulled to positions on a ring, then twisted into a spiral. */
+const PULL = Number(process.env.PULL || 0.035), CHARGE = Number(process.env.CHARGE || -70), LDIST = Number(process.env.LDIST || 40);
 export function layoutGalaxy(n, edges, domain, conf, domainCount, { ticks = 420 } = {}) {
   const RING = 520;
   const centers = [];
@@ -73,7 +118,7 @@ export function layoutGalaxy(n, edges, domain, conf, domainCount, { ticks = 420 
     for (const nd of nodes) {
       const d = domain[nd.i];
       const c = d >= 0 ? centers[d] : [0, 0, 0];
-      const k = 0.07 * alpha * (0.35 + conf[nd.i]);
+      const k = PULL * alpha * (0.35 + conf[nd.i]);
       nd.vx += (c[0] - nd.x) * k;
       nd.vy += (c[1] - nd.y) * k * 1.6; // flatter disk
       nd.vz += (c[2] - nd.z) * k;
@@ -85,12 +130,12 @@ export function layoutGalaxy(n, edges, domain, conf, domainCount, { ticks = 420 
   for (let i = 0; i < n; i++) if (!count[i]) count[i] = 1;
 
   const sim = forceSimulation(nodes, 3)
-    .force('link', forceLink(links).distance(l => (domain[l.source.i] === domain[l.target.i] ? 26 : 60)).strength(l => {
+    .force('link', forceLink(links).distance(l => (domain[l.source.i] === domain[l.target.i] ? LDIST : LDIST * 2.2)).strength(l => {
       // d3 default (1 / min degree) scaled; cross-domain links are softer so domains stay separate
       const same = domain[l.source.i] === domain[l.target.i];
       return (same ? 0.5 : 0.12) * l.w / Math.min(count[l.source.i], count[l.target.i]);
     }))
-    .force('charge', forceManyBody().strength(-38).theta(0.9).distanceMax(400))
+    .force('charge', forceManyBody().strength(CHARGE).theta(0.9).distanceMax(500))
     .force('pull', pull)
     .stop();
 

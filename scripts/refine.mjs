@@ -1,0 +1,25 @@
+// Re-processes an existing public/data/galaxy.json (cleaning, domains, layout) without crawling Wikipedia again.
+import { readFileSync, writeFileSync } from 'node:fs';
+import { DOMAINS } from './seeds.mjs';
+import { assignDomains, layoutGalaxy, exportGalaxy, cleanGraph } from './process.mjs';
+const file = 'public/data/galaxy.json';
+const d = JSON.parse(readFileSync(file));
+const titles = d.titles;
+const edges = [];
+for (let i = 0; i < d.edges.length; i += 3) edges.push([d.edges[i], d.edges[i + 1], d.edges[i + 2]]);
+const seedDomain = new Map();
+DOMAINS.forEach((dm, di) => dm.seeds.forEach(s => { if (!seedDomain.has(s)) seedDomain.set(s, di); }));
+const { keep, edges: E } = cleanGraph(titles, edges, new Set(seedDomain.keys()));
+const kTitles = keep.map(i => titles[i]);
+const seedIdx = new Map();
+kTitles.forEach((t, i) => { if (seedDomain.has(t)) seedIdx.set(i, seedDomain.get(t)); });
+const { domain, conf } = assignDomains(kTitles, E, seedIdx, DOMAINS.length);
+const positions = layoutGalaxy(kTitles.length, E, domain, conf, DOMAINS.length);
+const out = exportGalaxy({ titles: kTitles, edges: E, domain, positions, inDeg: new Int32Array(kTitles.length), views: null, domains: DOMAINS, stats: { ...d.stats, refined: new Date().toISOString() } });
+const old = keep.map(i => d.size[i]);
+const mx = Math.max(...old);
+out.size = old.map(v => Math.round((v / mx) * 100) / 100);
+out.built = d.built;
+writeFileSync(file, JSON.stringify(out));
+const per = DOMAINS.map((dm, i) => dm.name + ':' + Array.from(domain).filter(x => x === i).length);
+console.log(`${kTitles.length} nodes, ${E.length} edges, seeds ${seedIdx.size}`); console.log(per.join(' | '));

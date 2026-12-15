@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <title>גלקסיית הידע</title>
+  <meta name="description" content="כל הידע של ויקיפדיה העברית כמפת כוכבים תלת־ממדית שאפשר לטוס בתוכה." />
+  <meta name="theme-color" content="#02030a" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3CradialGradient id='g'%3E%3Cstop offset='0' stop-color='%23fff'/%3E%3Cstop offset='.35' stop-color='%23a78bfa'/%3E%3Cstop offset='1' stop-color='%2302030a' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='32' cy='32' r='30' fill='url(%23g)'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@200;300;400;500;700;800&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div id="labels" aria-hidden="true"></div>
+  <div id="domain-labels" aria-hidden="true"></div>
+
+  <!-- Intro -->
+  <section id="intro">
+    <div class="intro-inner">
+      <div class="intro-kicker">ויקיפדיה העברית · מפה תלת־ממדית</div>
+      <h1 class="intro-title"><span>גלקסיית</span> <span>הידע</span></h1>
+      <p class="intro-sub">כל ערך הוא כוכב. כל קישור הוא קרן אור.<br/>טוס בין אלפי נושאים וגלה איך הכול מתחבר.</p>
+      <div class="intro-progress"><div id="progress-bar"></div></div>
+      <div id="progress-text">טוען את הגלקסיה…</div>
+      <button id="enter-btn" class="enter-btn" disabled>
+        <span>היכנס לגלקסיה</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- Big-bang stats -->
+  <div id="bigbang-stats"></div>
+
+  <!-- Top bar -->
+  <header id="topbar" class="hidden-ui">
+    <div class="brand">
+      <div class="brand-mark"></div>
+      <div>
+        <div class="brand-name">גלקסיית הידע</div>
+        <div class="brand-stats" id="brand-stats"></div>
+      </div>
+    </div>
+    <div class="search-wrap">
+      <div class="search">
+        <svg viewBox="0 0 24 24" class="search-icon"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        <input id="search" type="text" placeholder="חפש נושא בגלקסיה…" autocomplete="off" spellcheck="false" />
+        <kbd>/</kbd>
+      </div>
+      <div id="search-results" class="dropdown"></div>
+    </div>
+    <div class="actions">
+      <button id="journey-btn" class="pill-btn accent"><span class="spark">✦</span> מסע בין נושאים</button>
+      <button id="random-btn" class="icon-btn" title="כוכב אקראי">🎲</button>
+      <button id="sound-btn" class="icon-btn" title="צליל">
+        <svg viewBox="0 0 24 24" id="sound-icon"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16 8.5a5 5 0 010 7"/><path class="wave" d="M18.5 6a8.5 8.5 0 010 12"/><path class="mute" d="M16 9l5 6M21 9l-5 6"/></svg>
+      </button>
+      <button id="home-btn" class="icon-btn" title="מבט על">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4.2"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Info card -->
+  <aside id="card" aria-live="polite">
+    <button class="card-close" id="card-close" title="סגור">×</button>
+    <div class="card-hero" id="card-hero"></div>
+    <div class="card-body">
+      <div class="chip-domain" id="card-domain"></div>
+      <h2 id="card-title"></h2>
+      <div class="card-desc" id="card-desc"></div>
+      <div class="card-extract" id="card-extract"></div>
+      <div class="card-stats" id="card-stats"></div>
+      <div class="card-actions">
+        <a id="card-wiki" target="_blank" rel="noopener" class="pill-btn">קרא בוויקיפדיה ↗</a>
+        <button id="card-journey" class="pill-btn ghost">✦ מסע מכאן</button>
+        <button id="card-share" class="pill-btn ghost">שתף</button>
+      </div>
+      <div class="card-section-title">כוכבים מקושרים</div>
+      <div class="neighbors" id="card-neighbors"></div>
+    </div>
+  </aside>
+
+  <!-- Legend -->
+  <nav id="legend" class="hidden-ui"></nav>
+
+  <!-- Journey panel -->
+  <div id="journey-panel" class="modal">
+    <div class="modal-inner">
+      <div class="modal-title">✦ מסע בין נושאים</div>
+      <p class="modal-sub">בחר שני נושאים רחוקים. אמצא את שרשרת הקישורים הקצרה ביותר ביניהם, ונטוס לאורכה.</p>
+      <div class="jfield">
+        <label>מ־</label>
+        <input id="j-from" type="text" placeholder="למשל: זאוס" autocomplete="off" />
+        <div class="dropdown" id="j-from-results"></div>
+      </div>
+      <div class="jfield">
+        <label>אל</label>
+        <input id="j-to" type="text" placeholder="למשל: בינה מלאכותית" autocomplete="off" />
+        <div class="dropdown" id="j-to-results"></div>
+      </div>
+      <div class="modal-actions">
+        <button id="j-go" class="pill-btn accent big">צא למסע</button>
+        <button id="j-surprise" class="pill-btn ghost big">🎲 הפתע אותי</button>
+      </div>
+      <div id="j-error" class="j-error"></div>
+      <button class="card-close" id="j-close">×</button>
+    </div>
+  </div>
+
+  <!-- Journey HUD -->
+  <div id="journey-hud">
+    <div class="jh-top"><span id="jh-title"></span><button id="jh-stop" class="pill-btn ghost small">סיים מסע</button></div>
+    <div class="jh-chain" id="jh-chain"></div>
+  </div>
+
+  <div id="toast"></div>
+  <div id="tooltip"></div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

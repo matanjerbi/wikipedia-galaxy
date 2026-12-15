@@ -10,6 +10,11 @@ import * as S from './shaders.js';
 import { SpaceAudio } from './audio.js';
 
 const $ = id => document.getElementById(id);
+const hasWebGL = () => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } };
+if (!hasWebGL()) {
+  $('progress-text').textContent = 'הגלקסיה צריכה האצה גרפית (WebGL). נסה בדפדפן Chrome או Safari עדכני, או במכשיר אחר.';
+  throw new Error('WebGL not available');
+}
 const params = new URLSearchParams(location.search);
 const TEST = params.has('test'); // used for automated screenshots
 const audio = new SpaceAudio();
